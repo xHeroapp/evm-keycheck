@@ -1,0 +1,77 @@
+name: profanity-shards
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'JSON object {"address":"0x..","pubkey":"0x.."}'
+        required: true
+        type: string
+      shards:
+        description: 'JSON array of shard indices, e.g. ["0","1","2","3","4"]'
+        required: true
+        type: string
+      shard_total:
+        description: 'Total shard denominator (default 20)'
+        required: false
+        default: '20'
+        type: string
+      round_start:
+        description: 'First low-limb round to scan'
+        required: false
+        default: '0'
+        type: string
+      rounds:
+        description: 'Number of relative rounds from round_start (window size)'
+        required: false
+        default: '32'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: profanity-verifier
+      - name: Build and self-test
+        run: |
+          set -euo pipefail
+          cargo build --release
+          ./target/release/profanity-verifier --selftest
+  verify:
+    needs: [selftest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: profanity-verifier
+      - name: Build
+        run: cargo build --release
+      - name: Search this shard
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ inputs.shard_total }}
+          ROUND_START: ${{ inputs.round_start }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          set -euo pipefail
+          ADDRESS=$(printf '%s' "$CANDIDATE" | python3 -c 'import json,sys; print(json.load(sys.stdin)["address"])')
+          PUBKEY=$(printf '%s' "$CANDIDATE" | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c.get("pubkey",""))')
+          ARGS=(--address "$ADDRESS" --shard "$SHARD/$TOTAL" --depth 4177920 --round-start "$ROUND_START" --rounds "$ROUNDS")
+          if [ -n "$PUBKEY" ]; then ARGS+=(--pubkey "$PUBKEY"); fi
+          ./target/release/profanity-verifier "${ARGS[@]}" | tee result.json
