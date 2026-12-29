@@ -26,6 +26,11 @@ on:
         required: false
         default: '32'
         type: string
+      depth:
+        description: 'Chain depth / foundId upper bound (default 4177920)'
+        required: false
+        default: '4177920'
+        type: string
 
 permissions:
   contents: read
@@ -68,10 +73,11 @@ jobs:
           TOTAL: ${{ inputs.shard_total }}
           ROUND_START: ${{ inputs.round_start }}
           ROUNDS: ${{ inputs.rounds }}
+          DEPTH: ${{ inputs.depth }}
         run: |
           set -euo pipefail
           ADDRESS=$(printf '%s' "$CANDIDATE" | python3 -c 'import json,sys; print(json.load(sys.stdin)["address"])')
           PUBKEY=$(printf '%s' "$CANDIDATE" | python3 -c 'import json,sys; c=json.load(sys.stdin); print(c.get("pubkey",""))')
-          ARGS=(--address "$ADDRESS" --shard "$SHARD/$TOTAL" --depth 4177920 --round-start "$ROUND_START" --rounds "$ROUNDS")
+          ARGS=(--address "$ADDRESS" --shard "$SHARD/$TOTAL" --depth "$DEPTH" --round-start "$ROUND_START" --rounds "$ROUNDS")
           if [ -n "$PUBKEY" ]; then ARGS+=(--pubkey "$PUBKEY"); fi
           ./target/release/profanity-verifier "${ARGS[@]}" | tee result.json
